@@ -16,6 +16,7 @@ module.exports = ({ app, win, dir }) => {
         await tags.writeTags(f, { title, artist, album: 'Demo', year: '2026', track: String(i + 2) }, null, null); files.push(f);
       }
       await sleep(2500); // suena la canción de bienvenida (silenciada)
+      if (process.env.PROMO_LANG) await js(`window.__app.setState(st => ({ prefs: { ...st.prefs, lang: ${JSON.stringify(process.env.PROMO_LANG)} } }))`); // p. ej. PROMO_LANG=Català
       await js(`(async () => { const a = window.__app; const r = await window.sq.expand(${JSON.stringify(files)}, null); a.addItems(r.items, false, false); a.setState({ sel: 0, repeat: true, shuffle: true, eq: [5, 5, 4, 4, 3, 2, 0, -1, -2, -2, -1, 0, 1, 2, 3, 4, 4, 5, 5, 5], preset: 'Rock', amp: 0.6, modeCon: 1, modeMid: 0, view: 'viz' }); })()`);
       await sleep(3500); await shot('console-vu3d');
       await js(`window.__app.setState({ vizClean: true })`); await sleep(1500); await shot('console-clean'); await js(`window.__app.setState({ vizClean: false })`);
@@ -28,6 +29,8 @@ module.exports = ({ app, win, dir }) => {
       await js(`window.__app.vals.links.acerca()`); await sleep(2600); await shot('console-about');
       await js(`window.__app.setState({ view: 'viz', win: 'compact', modeMid: 0 })`); await sleep(2500); await shot('compact');
       await js(`window.__app.setState({ modeMid: 1 })`); await sleep(2500); await shot('compact-vu3d');
+      for (const sk of ['azul', 'amarillo', 'grafito', 'metal', 'humo']) { await js(`window.__app.setState({ skin: '${sk}' })`); await sleep(700); await shot('compact-' + sk); }
+      await js(`window.__app.setState({ skin: 'hielo' })`);
       await js(`window.__app.setState({ win: 'min' })`); await sleep(1500); await shot('mini-bar');
     } catch (e) { console.error(e); }
     app.exit(0);

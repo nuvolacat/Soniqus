@@ -9,11 +9,14 @@ const { execFile } = require('node:child_process');
 const tags = require('./tags');
 
 const TEST = process.env.SONIQUS_TEST || '';
+// Variantes: DMG de la web (darwin), Mac App Store (process.mas, con sandbox) y Microsoft Store (win32, process.windowsStore).
+const MAC = process.platform === 'darwin', WIN = process.platform === 'win32', MAS = !!process.mas;
+const STORE = MAS || !!process.windowsStore || process.env.SONIQUS_STORE === '1';
 if (TEST) app.setPath('userData', path.join(TEST, 'userData'));
 
 if (process.argv.includes('--reset-data')) {
   try { fs.rmSync(app.getPath('userData'), { recursive: true, force: true }); } catch (e) { /* nada que borrar */ }
-  if (app.isPackaged) {
+  if (app.isPackaged && MAC && !MAS) {
     try { fs.rmSync(path.join(app.getPath('home'), 'Library/Preferences/cat.nuvola.soniqus.plist'), { force: true }); } catch (e) { /* nada */ }
     try { fs.rmSync(path.join(app.getPath('home'), 'Library/Saved Application State/cat.nuvola.soniqus.savedState'), { recursive: true, force: true }); } catch (e) { /* nada */ }
     try { require('node:child_process').execFileSync('/usr/bin/defaults', ['delete', 'cat.nuvola.soniqus'], { stdio: 'ignore' }); } catch (e) { /* sin preferencias */ }
@@ -42,6 +45,20 @@ function loadStore() {
   try { store = JSON.parse(fs.readFileSync(stateFile, 'utf8')) || {}; } catch (e) { store = {}; }
 }
 let resetting = false;
+// Mac App Store: la sandbox solo deja leer lo que el usuario elige. Los marcadores de seguridad de lo abierto con el
+// diálogo se guardan para que la lista siga sonando al volver a abrir Soniqus (~/Música ya está permitida).
+const bmStops = [];
+function bmRestore() {
+  if (!MAS || !store.bm) return;
+  for (const b of Object.values(store.bm)) { try { bmStops.push(app.startAccessingSecurityScopedResource(b)); } catch (e) { /* marcador caducado */ } }
+}
+function bmAdd(paths, bookmarks) {
+  if (!MAS || !Array.isArray(bookmarks)) return;
+  store.bm = store.bm || {};
+  paths.forEach((p, i) => { const b = bookmarks[i]; if (b) { store.bm[p] = b; try { bmStops.push(app.startAccessingSecurityScopedResource(b)); } catch (e) { /* nada */ } } });
+  const keys = Object.keys(store.bm); if (keys.length > 500) for (const k of keys.slice(0, keys.length - 500)) delete store.bm[k];
+  saveStore();
+}
 function saveStore() {
   if (resetting) return;
   try { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile + '.tmp', JSON.stringify(store)); fs.renameSync(stateFile + '.tmp', stateFile); } catch (e) { /* sin permiso: se ignora */ }
@@ -165,6 +182,17 @@ function createWin() {
   });
   win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:\/\//.test(url)) shell.openExternal(url); return { action: 'deny' }; });
   win.webContents.on('will-navigate', e => e.preventDefault());
+  if (!MAC) {
+    // Windows: los atajos del menú de macOS con Ctrl (Ctrl+O, Ctrl+S, Ctrl+W, Ctrl+P, Ctrl+←/→, Ctrl+., Ctrl+1/2/3) y F1 para la ayuda.
+    const KEYS = { o: 'open', s: 'saveList', w: 'close', p: 'toggle', ArrowRight: 'next', ArrowLeft: 'prev', '.': 'stop', 1: 'compact', 2: 'full', 3: 'min' };
+    win.webContents.on('before-input-event', (e, i) => {
+      if (i.type !== 'keyDown') return;
+      if (i.key === 'F1') { e.preventDefault(); showHelp(); return; }
+      if (!i.control || i.alt || i.meta) return;
+      const c = KEYS[i.key.length === 1 ? i.key.toLowerCase() : i.key];
+      if (c) { e.preventDefault(); send('menu', c); }
+    });
+  }
   win.on('close', () => { rememberPos(); saveStore(); });
   win.on('closed', () => { win = null; });
   win.loadURL('sq://app/index.html');
@@ -187,11 +215,13 @@ const ML = {
 };
 function showHelp() {
   const L = ML[lang] || ML['Español'];
-  dialog.showMessageBox(win, { type: 'info', message: 'Soniqus — ' + L.keys, detail: L.helpText, buttons: ['OK'] });
+  const text = MAC ? L.helpText : L.helpText.replace(/⌘/g, 'Ctrl+').replace(/⌥/g, 'Alt+');
+  dialog.showMessageBox(win, { type: 'info', title: 'Soniqus', message: 'Soniqus — ' + L.keys, detail: text, buttons: ['OK'] });
 }
 function showAbout() { if (win) { win.show(); send('menu', 'about'); } }
 function buildMenu() {
   const L = ML[lang] || ML['Español'];
+  if (!MAC) { Menu.setApplicationMenu(null); return; }
   const cmd = c => () => { if (win) { if (c !== 'close') win.show(); send('menu', c); } };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Soniqus', submenu: [{ label: L.about, click: showAbout }, { type: 'separator' }, { label: L.hide, role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { label: L.quit, role: 'quit' }] },
@@ -199,6 +229,8 @@ function buildMenu() {
     { label: L.edit, submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: L.play, submenu: [{ label: L.toggle, accelerator: 'Cmd+P', click: cmd('toggle') }, { label: L.next, accelerator: 'Cmd+Right', click: cmd('next') }, { label: L.prev, accelerator: 'Cmd+Left', click: cmd('prev') }, { label: L.stop, accelerator: 'Cmd+.', click: cmd('stop') }] },
     { label: L.view, submenu: [{ label: L.compact, accelerator: 'Cmd+1', click: cmd('compact') }, { label: L.full, accelerator: 'Cmd+2', click: cmd('full') }, { label: L.min, accelerator: 'Cmd+3', click: cmd('min') }] },
+    // Ventana: si se cierra (se oculta), aquí y en el Dock se vuelve a abrir
+    { label: L.win, submenu: [{ role: 'minimize' }, { label: 'Soniqus', accelerator: 'Cmd+Alt+1', click: () => { if (win) win.show(); else createWin(); } }, { type: 'separator' }, { role: 'front' }] },
     { label: L.help, submenu: [{ label: L.keys, click: showHelp }] },
   ]));
 }
@@ -273,20 +305,23 @@ function ipc() {
       win.setBounds({ x: b0.x + c.x - c0.x, y: b0.y + c.y - c0.y, width: b0.width, height: b0.height });
     }, 8);
   });
-  ipcMain.on('win:hide', () => { if (win) win.hide(); });
+  ipcMain.on('win:hide', () => { if (WIN) app.quit(); else if (win) win.hide(); });
   ipcMain.on('win:prefs', (e, p) => {
     wprefs = p || {};
     if (!win) return;
     win.setAlwaysOnTop(!!wprefs.onTop, 'floating');
-    win.setOpacity(wprefs.translucent ? 0.82 : 1);
-    if (app.isPackaged) { try { app.setLoginItemSettings({ openAtLogin: !!wprefs.startup }); } catch (err) { /* nada */ } }
+    // En Windows, setOpacity sobre una ventana transparente (capa con alfa por píxel) la deja invisible: allí la translucidez va por CSS
+    if (WIN) win.webContents.executeJavaScript(`document.documentElement.style.opacity = ${wprefs.translucent ? 0.82 : 1}`).catch(() => {});
+    else win.setOpacity(wprefs.translucent ? 0.82 : 1);
+    if (app.isPackaged && !(WIN && STORE)) { try { app.setLoginItemSettings({ openAtLogin: !!wprefs.startup }); } catch (err) { /* nada */ } }
     if (wprefs.lang && wprefs.lang !== lang) { lang = wprefs.lang; buildMenu(); }
   });
 
   ipcMain.handle('dlg:open', async (e, formats) => {
     const fm = Array.isArray(formats) && formats.length ? formats : [...AUDIO, ...LISTS];
-    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'openDirectory', 'multiSelections'], filters: [{ name: 'Audio', extensions: fm.includes('m3u') ? [...fm, 'm3u8'] : fm }] });
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile', 'openDirectory', 'multiSelections'], securityScopedBookmarks: MAS, filters: [{ name: 'Audio', extensions: fm.includes('m3u') ? [...fm, 'm3u8'] : fm }] });
     if (r.canceled || !r.filePaths.length) return null;
+    bmAdd(r.filePaths, r.bookmarks);
     return expand(r.filePaths, formats);
   });
   ipcMain.handle('files:expand', (e, paths, formats) => expand(paths, formats));
@@ -317,8 +352,8 @@ function ipc() {
       return { mime: r.headers.get('content-type') || 'image/jpeg', data: new Uint8Array(await r.arrayBuffer()) };
     } catch (err) { return null; }
   });
-  ipcMain.on('sys:volume', (e, v) => { execFile('/usr/bin/osascript', ['-e', `set volume output volume ${Math.round(Math.max(0, Math.min(1, v)) * 100)}`], () => {}); });
-  ipcMain.handle('sys:getVolume', () => new Promise(res => {
+  ipcMain.on('sys:volume', (e, v) => { if (!MAC || MAS) return; execFile('/usr/bin/osascript', ['-e', `set volume output volume ${Math.round(Math.max(0, Math.min(1, v)) * 100)}`], () => {}); });
+  ipcMain.handle('sys:getVolume', () => new Promise(res => { if (!MAC || MAS) return res(null);
     execFile('/usr/bin/osascript', ['-e', 'output volume of (get volume settings)'], (err, out) => { const n = parseInt(out, 10); res(err || !(n >= 0) ? null : n / 100); });
   }));
   ipcMain.handle('rec:start', async (e, sampleRate) => {
@@ -335,11 +370,13 @@ function ipc() {
   ipcMain.on('app:reset', () => {
     // Borrar caché: deja Soniqus como recién instalado (ajustes, lista, cachés y arranque al iniciar) y lo reabre.
     resetting = true; recStop();
-    if (app.isPackaged) { try { app.setLoginItemSettings({ openAtLogin: false }); } catch (err) { /* nada */ } }
+    if (app.isPackaged && !(WIN && STORE)) { try { app.setLoginItemSettings({ openAtLogin: false }); } catch (err) { /* nada */ } }
     app.relaunch({ args: process.argv.slice(1).filter(a => a !== '--reset-data').concat('--reset-data') });
     app.exit(0);
   });
   ipcMain.on('app:version', e => { e.returnValue = VERSION; });
+  // Qué ofrece cada variante: volumen del sistema solo en el DMG; arranque al iniciar no existe en el paquete MSIX.
+  ipcMain.on('app:info', e => { e.returnValue = { platform: process.platform, store: STORE, sysVolume: MAC && !MAS, startup: !STORE }; });
   ipcMain.on('help', showHelp);
 }
 
@@ -354,6 +391,8 @@ else {
   app.on('open-file', (e, p) => { e.preventDefault(); openPaths([p]); });
   app.whenReady().then(() => {
     loadStore();
+    bmRestore();
+    if (!MAC) { const files = process.argv.slice(1).filter(a => !a.startsWith('-') && path.isAbsolute(a) && a !== process.execPath && fs.existsSync(a)); if (files.length) pending.push(...files); }
     lang = (store.r && store.r.prefs && store.r.prefs.lang) || 'Español';
     // Si una actualización trae otra canción de bienvenida, renueva la copia que ya había en los datos de la app.
     try {

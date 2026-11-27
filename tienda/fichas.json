@@ -1,0 +1,32 @@
+{
+  "es": {
+    "name": "Soniqus",
+    "subtitle": "Reproductor con visuales y EQ",
+    "promotionalText": "El reproductor de escritorio que echabas de menos: carcasa de hardware, visuales que bailan con tu música y un ecualizador de 20 bandas. Sin anuncios, sin cuenta.",
+    "keywords": "música,reproductor,mp3,flac,ecualizador,visualizador,skins,retro,90s,lista,id3,radio,audio,player",
+    "description": "Soniqus es un reproductor de música de escritorio con alma de los 90: una carcasa que parece de verdad, pantallas redondas, botones de hardware y visuales que bailan con cada golpe de tu música.\n\nTU MÚSICA, PERO LA PUEDES VER\n• Cuatro visuales en vivo (vúmetro 3D, halo, vuelo y ondas) movidos por el audio real.\n• Un clic en la pantalla y se queda limpia, solo con el efecto.\n\nSUENA COMO TÚ QUIERAS\n• Ecualizador de 20 bandas con 12 presets de fábrica y los que tú guardes.\n• Amplificador, balance y tono.\n• Procesador con reverberación y fundido.\n\nGRANDE, PEQUEÑO O MINI\n• Consola de navegación completa, modo compacto y barra mini.\n• Seis aspectos, ventana siempre encima y translúcida.\n• Atajos de teclado para todo.\n\nTU LISTA, TUS ETIQUETAS\n• MP3, FLAC, OGG, WAV, M4A, AAC y Opus.\n• Listas M3U, PLS y CUE; arrastra archivos o carpetas enteras.\n• Editor de etiquetas ID3 con búsqueda en MusicBrainz y carátulas de Cover Art Archive (opcional).\n• Radio por internet.\n• Grabación de lo que suena a WAV.\n\nSIN LETRA PEQUEÑA\nSin anuncios, sin cuenta y sin rastreo: Soniqus no recoge ningún dato. Es código abierto (licencia MIT) y está disponible en castellano, catalán e inglés.",
+    "privacy": "https://soniqus.com/es/privacidad/",
+    "support": "https://github.com/nuvolacat/Soniqus/issues",
+    "marketing": "https://soniqus.com/es/"
+  },
+  "ca": {
+    "name": "Soniqus",
+    "subtitle": "Reproductor amb visuals i EQ",
+    "promotionalText": "El reproductor d’escriptori que trobaves a faltar: carcassa retro, visuals que ballen amb la teva música i un equalitzador de 20 bandes. Sense anuncis, sense compte.",
+    "keywords": "música,reproductor,mp3,flac,equalitzador,visualitzador,skins,retro,90s,llista,id3,ràdio,àudio",
+    "description": "Soniqus és un reproductor de música d’escriptori amb ànima dels 90: una carcassa que sembla de veritat, pantalles rodones, botons de maquinari i visuals que ballen amb cada cop de la teva música.\n\nLA TEVA MÚSICA, PERÒ LA POTS VEURE\n• Quatre visuals en directe (vúmetre 3D, halo, vol i ones) moguts per l’àudio real.\n• Un clic a la pantalla i queda neta, només amb l’efecte.\n\nSONA COM TU VULGUIS\n• Equalitzador de 20 bandes amb 12 presets de fàbrica i els que tu desis.\n• Amplificador, balanç i to.\n• Processador amb reverberació i fos.\n\nGRAN, PETIT O MINI\n• Consola de navegació completa, mode compacte i barra mini.\n• Sis aspectes, finestra sempre a sobre i translúcida.\n• Dreceres de teclat per a tot.\n\nLA TEVA LLISTA, LES TEVES ETIQUETES\n• MP3, FLAC, OGG, WAV, M4A, AAC i Opus.\n• Llistes M3U, PLS i CUE; arrossega fitxers o carpetes senceres.\n• Editor d’etiquetes ID3 amb cerca a MusicBrainz i caràtules de Cover Art Archive (opcional).\n• Ràdio per internet.\n• Enregistrament del que sona a WAV.\n\nSENSE LLETRA PETITA\nSense anuncis, sense compte i sense rastreig: Soniqus no recull cap dada. És codi obert (llicència MIT) i està disponible en català, castellà i anglès.",
+    "privacy": "https://soniqus.com/ca/privacitat/",
+    "support": "https://github.com/nuvolacat/Soniqus/issues",
+    "marketing": "https://soniqus.com/es/"
+  },
+  "en": {
+    "name": "Soniqus",
+    "subtitle": "Music player with visuals & EQ",
+    "promotionalText": "The desktop music player you’ve been missing: a hardware-style case, visuals that dance to your music and a 20-band equalizer. No ads, no account.",
+    "keywords": "music,player,mp3,flac,equalizer,visualizer,skins,retro,90s,playlist,id3,radio,audio",
+    "description": "Soniqus is a desktop music player with a late-90s soul: a case that looks real, round screens, hardware-style buttons and visuals that dance to every beat of your music.\n\nYOUR MUSIC, NOW YOU CAN SEE IT\n• Four live visuals (3D VU meter, halo, flight and waves) driven by the real audio.\n• One click on the screen clears it, leaving just the effect.\n\nMAKE IT SOUND YOUR WAY\n• 20-band equalizer with 12 built-in presets plus your own.\n• Amp, balance and pitch.\n• Reverb and fade effects.\n\nBIG, SMALL OR MINI\n• Full navigation console, compact mode and mini bar.\n• Six skins, always-on-top and translucent window.\n• Keyboard shortcuts for everything.\n\nYOUR PLAYLIST, YOUR TAGS\n• MP3, FLAC, OGG, WAV, M4A, AAC and Opus.\n• M3U, PLS and CUE playlists. Drag in files or whole folders.\n• ID3 tag editor with MusicBrainz lookup and Cover Art Archive covers (optional).\n• Internet radio.\n• Record what’s playing to WAV.\n\nNO SMALL PRINT\nNo ads, no account and no tracking: Soniqus collects no data at all. It is open source (MIT license) and available in English, Spanish and Catalan.",
+    "privacy": "https://soniqus.com/privacy/",
+    "support": "https://github.com/nuvolacat/Soniqus/issues",
+    "marketing": "https://soniqus.com/"
+  }
+}

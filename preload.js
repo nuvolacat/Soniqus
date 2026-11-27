@@ -28,6 +28,7 @@ contextBridge.exposeInMainWorld('sq', {
   openExternal: url => ipcRenderer.send('open:external', url),
   openMusic: () => ipcRenderer.send('open:music'),
   version: ipcRenderer.sendSync('app:version'),
+  info: ipcRenderer.sendSync('app:info'),
   resetAll: () => ipcRenderer.send('app:reset'),
   help: () => ipcRenderer.send('help'),
   on: (ch, fn) => ipcRenderer.on('sq:' + ch, (e, ...a) => fn(...a)),

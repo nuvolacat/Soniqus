@@ -1,5 +1,15 @@
 # Cambios de Soniqus
 
+## Windows — 27-nov-2026
+- Corregido: en Windows la ventana de Soniqus no se veía (la opacidad de la ventana dejaba invisible la ventana transparente). La opción «Ventana translúcida» va ahora por CSS.
+- Instalador propio para Windows (Soniqus-Setup-<versión>.exe) firmado, con elección de carpeta y de formatos de archivo.
+
+## 1.26.1127 — 27-nov-2026 (Mac App Store y Microsoft Store)
+- Soniqus llega a las tiendas: versión para la Mac App Store (universal, con sandbox) y para Windows en la Microsoft Store (MSIX).
+- Windows: atajos con Ctrl (Ctrl+O, Ctrl+S, Ctrl+1/2/3…), F1 para la ayuda, el botón de cerrar sale de la aplicación y los textos dicen «Windows».
+- Mac App Store: las carpetas y archivos abiertos con «Abrir» se recuerdan al volver a abrir Soniqus; menú «Ventana» para recuperar la ventana.
+- En las versiones de tienda no aparecen «Abrir al iniciar», «Volumen con el master» ni «Buscar actualizaciones».
+
 ## 1.26.1116.2039 — 16-nov-2026
 - Modo visual: un clic en la pantalla la despeja y deja solo el efecto; al cambiar de efecto vuelven los textos (con la animación por bloques de los menús).
 - Barra de progreso: toda la barra es pulsable y arrastrable, también el anillo de puntos del modo compacto.

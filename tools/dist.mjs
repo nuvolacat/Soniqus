@@ -25,7 +25,7 @@ const AUDIO = ['mp3', 'wav', 'ogg', 'flac', 'm4a', 'aac', 'opus'], LISTS = ['m3u
 const [appPath] = await packager({
   dir: root, name: 'Soniqus', platform: 'darwin', arch: 'arm64', out: path.join(root, 'release'), overwrite: true, prune: true,
   icon: path.join(build, 'icon.icns'), appBundleId: 'cat.nuvola.soniqus', appVersion: version, buildVersion: version, appCopyright: '© 2026 NUVOLACAT', appCategoryType: 'public.app-category.music',
-  ignore: [/^\/(src|diseno|release|build|assets|web|web-diseno|docs|capturas)($|\/)/, /^\/tools\/(?!selftest\.js$).+/, /^\/\.git/, /\.md$/],
+  ignore: [/^\/(src|diseno|release|build|assets|web|web-diseno|docs|capturas|tienda)($|\/)/, /^\/tools\/(?!selftest\.js$).+/, /^\/\.git/, /\.md$/],
   extendInfo: {
     CFBundleDocumentTypes: [
       { CFBundleTypeName: 'Audio', CFBundleTypeRole: 'Viewer', LSHandlerRank: 'Alternate', CFBundleTypeExtensions: AUDIO },

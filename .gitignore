@@ -14,3 +14,13 @@ src/renderer/views.gen.css
 .DS_Store
 web/ig-opciones/
 web/_*.html
+web/soniqus-reel.mp4
+web/soniqus-reel-90.mp4
+# Tiendas: imágenes generadas (tienda/capturas.js, tools/instalador/lateral.js) y datos de contacto locales
+tienda/capturas/
+tienda/contacto.json
+tools/instalador/salida/
+tools/instalador/disenos/lateral-*.png
+tools/instalador/disenos/propuestas-*.png
+tools/instalador/disenos/instalador-*.png
+tools/instalador/disenos/_*.html

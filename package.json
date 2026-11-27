@@ -12,7 +12,11 @@
     "start": "npm run build && electron .",
     "icon": "electron tools/icon.js",
     "dist": "npm run build && node tools/dist.mjs",
-    "web": "node web/build.mjs"
+    "web": "node web/build.mjs",
+    "mas": "npm run build && node tools/dist-mas.mjs",
+    "mas:dev": "npm run build && node tools/dist-mas.mjs dev",
+    "win": "npm run build && node tools/dist-win.mjs",
+    "win:pruebas": "npm run build && node tools/dist-win.mjs self"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

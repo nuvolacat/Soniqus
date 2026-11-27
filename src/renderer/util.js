@@ -120,8 +120,18 @@ const STR = [
 const D = new Map(STR.map(([es, ca, en]) => [es, [ca, en]]));
 let lang = 'Español';
 export const setLang = l => { lang = l; };
+// En Windows los textos que nombran macOS dicen Windows.
+const OS = typeof window !== 'undefined' && window.sq && window.sq.info && window.sq.info.platform === 'win32' ? 'Windows' : '';
+// En las tiendas (Mac App Store, Microsoft Store) el aviso legal no nombra marcas ajenas.
+const STORE = typeof window !== 'undefined' && window.sq && window.sq.info && window.sq.info.store;
+const STORE_SUB = new Map([['Soniqus es un proyecto independiente, sin relación con Sonique ni con sus propietarios. Las marcas citadas pertenecen a sus respectivos titulares.',
+  ['Soniqus es un proyecto independiente de NUVOLACAT. Las marcas citadas pertenecen a sus respectivos titulares.',
+   'Soniqus és un projecte independent de NUVOLACAT. Les marques esmentades pertanyen als seus titulars respectius.',
+   'Soniqus is an independent project by NUVOLACAT. All trademarks belong to their respective owners.']]]);
 export function T(s) {
-  if (lang === 'Español' || typeof s !== 'string') return s;
-  const k = s.trim(), e = D.get(k);
-  return e ? s.replace(k, e[lang === 'Català' ? 0 : 1]) : s;
+  if (typeof s !== 'string') return s;
+  if (STORE && STORE_SUB.has(s.trim())) { const v = STORE_SUB.get(s.trim()); return v[lang === 'Català' ? 1 : lang === 'English' ? 2 : 0]; }
+  let r = s;
+  if (lang !== 'Español') { const k = s.trim(), e = D.get(k); if (e) r = s.replace(k, e[lang === 'Català' ? 0 : 1]); }
+  return OS ? r.replace(/macOS/g, OS) : r;
 }

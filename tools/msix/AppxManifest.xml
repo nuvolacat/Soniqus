@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap rescap">
+  <Identity Name="Nuvola.Soniqus" Publisher="CN=04452C72-9216-4DF4-A6A3-D0AFACBC81DA" Version="@VERSION@" ProcessorArchitecture="@ARCH@" />
+  <Properties>
+    <DisplayName>Soniqus</DisplayName>
+    <PublisherDisplayName>Nuvola</PublisherDisplayName>
+    <Logo>assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="es-ES" />
+    <Resource Language="ca-ES" />
+    <Resource Language="en-US" />
+  </Resources>
+  <Applications>
+    <Application Id="Soniqus" Executable="app\Soniqus.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="Soniqus" Description="Soniqus: reproductor de música de escritorio" BackgroundColor="transparent"
+                          Square150x150Logo="assets\Square150x150Logo.png" Square44x44Logo="assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="assets\Wide310x150Logo.png" Square310x310Logo="assets\LargeTile.png" Square71x71Logo="assets\SmallTile.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="audio">
+            <uap:DisplayName>Audio</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.mp3</uap:FileType><uap:FileType>.wav</uap:FileType><uap:FileType>.ogg</uap:FileType><uap:FileType>.flac</uap:FileType>
+              <uap:FileType>.m4a</uap:FileType><uap:FileType>.aac</uap:FileType><uap:FileType>.opus</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="playlist">
+            <uap:DisplayName>Playlist</uap:DisplayName>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.m3u</uap:FileType><uap:FileType>.m3u8</uap:FileType><uap:FileType>.pls</uap:FileType><uap:FileType>.cue</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>
