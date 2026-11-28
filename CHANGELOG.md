@@ -1,5 +1,8 @@
 # Cambios de Soniqus
 
+## 1.26.1128.1812 — 28-nov-2026
+- Corregido: en modo aleatorio, «Anterior» llevaba a otra canción al azar. Ahora Soniqus guarda el historial de reproducción: «Anterior» vuelve a las canciones que han sonado, en orden, y «Siguiente» rehace ese camino antes de sortear una nueva.
+
 ## Windows — 27-nov-2026
 - Corregido: en Windows la ventana de Soniqus no se veía (la opacidad de la ventana dejaba invisible la ventana transparente). La opción «Ventana translúcida» va ahora por CSS.
 - Instalador propio para Windows (Soniqus-Setup-<versión>.exe) firmado, con elección de carpeta y de formatos de archivo.

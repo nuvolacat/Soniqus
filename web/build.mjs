@@ -18,12 +18,8 @@ if (!dmgs.length) throw new Error('No hay ningún DMG en release/');
 const DMG = dmgs[dmgs.length - 1], VERSION = DMG.replace(/^Soniqus-|\.dmg$/g, '');
 const MB = Math.round(fs.statSync(path.join(root, 'release', DMG)).size / 1e6);
 const DL = `/descargas/${DMG}`;
-// Instalador de Windows (firmado): el último release/Soniqus-Setup-*.exe
-const exes = fs.readdirSync(path.join(root, 'release')).filter(f => /^Soniqus-Setup-[\d.]+\.exe$/.test(f)).sort();
-if (!exes.length) throw new Error('No hay ningún Soniqus-Setup-*.exe en release/');
-const EXE = exes[exes.length - 1], DL_EXE = `/descargas/${EXE}`;
-// Mac App Store: id de la ficha; mientras Apple no la apruebe el botón sale como «Próximamente» y sin enlace
-const MAS_URL = 'https://apps.apple.com/app/id6839978347', MAS_PUBLICADA = false;
+// Solo tiendas oficiales (decisión del usuario, 27-nov): de momento DMG + Microsoft Store.
+// Cuando Apple publique la app, el botón de macOS pasará a la App Store: https://apps.apple.com/app/id6839978347
 
 // ---------- datos del diseño (COPY, CARD, SKINS) ----------
 const script = tpl.slice(tpl.indexOf('const COPY'), tpl.indexOf('</script>', tpl.indexOf('const COPY')));
@@ -88,14 +84,9 @@ function page(lang) {
   const boton = (href, extra, icono, nombre, sub) => `<${href ? 'a' : 'span'}${href ? ` href="${href}"` : ' aria-disabled="true"'}${extra} style="${href ? '' : 'opacity:.55;cursor:default;'}background:#0a0f5c;color:#f4ff3a;font-family:'Unbounded',sans-serif;font-weight:700;font-size:17px;padding:14px 26px 14px 22px;border-radius:40px;box-shadow:0 6px 0 #060a33;display:flex;align-items:center;gap:12px;width:282px;max-width:100%;box-sizing:border-box"${href ? ' class="hv3"' : ''}>${icono}<span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;line-height:1.1">${nombre}<span style="font-family:'JetBrains Mono',monospace;font-weight:500;font-size:11px;letter-spacing:.1em;color:#c9cdff">${sub}</span></span></${href ? 'a' : 'span'}>`;
   const manzana = `<svg width="22" height="26" viewBox="0 0 814 1000" aria-hidden="true"><path fill="#f4ff3a" d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 72-69 142-43 62-88 124-157 124s-87-40-166-40c-77 0-104 41-167 41s-107-58-157-128C40 788 0 677 0 571c0-170 111-260 220-260 58 0 106 38 143 38 35 0 89-40 155-40 25 0 115 2 174 85zM554 159c27-33 47-79 47-125 0-6-1-13-2-18-44 2-97 30-128 67-25 28-48 74-48 121 0 7 1 14 2 16 3 1 8 1 13 1 40 0 90-27 116-62z"/></svg>`;
   const ventanas = `<span aria-hidden="true" style="display:grid;grid-template-columns:12px 12px;gap:2px">${'<i style="width:12px;height:12px;background:#f4ff3a;display:block"></i>'.repeat(4)}</span>`;
-  // Arriba las tiendas; abajo las descargas directas (orden pedido por el usuario, 27-nov)
   const es = lang === 'es';
-  const masBtn = MAS_PUBLICADA ? boton(MAS_URL, ' target="_blank" rel="noopener"', manzana, 'macOS', 'APP STORE') : boton(null, '', manzana, 'macOS', es ? 'APP STORE · PRÓXIMAMENTE' : 'APP STORE · COMING SOON');
-  const msBtn = boton(`${MS_STORE}?hl=${es ? 'es-ES&amp;gl=ES' : 'en-US&amp;gl=US'}`, ' target="_blank" rel="noopener"', ventanas, 'Windows', 'MICROSOFT STORE');
-  const dmgBtn = boton(DL, ' download', manzana, 'macOS', 'APPLE SILICON · DMG');
-  const exeBtn = boton(DL_EXE, ' download', ventanas, 'Windows', es ? 'INSTALADOR · EXE' : 'INSTALLER · EXE');
-  const fila = (a, b) => `<div style="display:flex;gap:12px;flex-wrap:wrap;justify-content:center">${a}\n          ${b}</div>`;
-  const mac = `<div style="display:flex;flex-direction:column;gap:14px;align-items:center">${fila(masBtn, msBtn)}${fila(dmgBtn, exeBtn)}</div>`, win = '';
+  const mac = boton(DL, ' download', manzana, 'macOS', 'APPLE SILICON');
+  const win = boton(`${MS_STORE}?hl=${es ? 'es-ES&amp;gl=ES' : 'en-US&amp;gl=US'}`, ' target="_blank" rel="noopener"', ventanas, 'Windows', 'MICROSOFT STORE');
   const re = /<a href="\/descargas\/[^"]+" download style="[^"]*" class="hv3">macOS<span[^>]*>Apple Silicon<\/span><\/a>/;
   if (!re.test(body)) throw new Error('Botón de macOS no encontrado');
   body = body.replace(re, mac + '\n          ' + win);
@@ -184,7 +175,6 @@ fs.copyFileSync(path.join(root, 'build/icon-32.png'), path.join(dist, 'favicon-3
 fs.copyFileSync(path.join(root, 'build/icon-256.png'), path.join(dist, 'apple-touch-icon.png'));
 if (fs.existsSync(path.join(here, 'og.png'))) fs.copyFileSync(path.join(here, 'og.png'), path.join(dist, 'assets/og.png'));
 fs.copyFileSync(path.join(root, 'release', DMG), path.join(dist, 'descargas', DMG));
-fs.copyFileSync(path.join(root, 'release', EXE), path.join(dist, 'descargas', EXE));
 // Política de privacidad (la piden la Mac App Store y la Microsoft Store): /privacy/ (EN), /es/privacidad/, /ca/privacitat/
 const PRIV = {
   en: { dir: 'privacy', title: 'Privacy policy', upd: 'Last updated: 27 November 2026', body: [
@@ -222,5 +212,5 @@ ${P.body.map(([h, t]) => `<h2 style="font-family:'Unbounded',sans-serif;font-siz
 fs.writeFileSync(path.join(dist, 'robots.txt'), `User-agent: *\nAllow: /\nSitemap: ${SITE}/sitemap.xml\n`);
 fs.writeFileSync(path.join(dist, 'sitemap.xml'), `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${['/', '/es/'].map(u => `  <url><loc>${SITE}${u}</loc><xhtml:link rel="alternate" hreflang="en" href="${SITE}/"/><xhtml:link rel="alternate" hreflang="es" href="${SITE}/es/"/></url>`).join('\n')}\n</urlset>\n`);
 fs.writeFileSync(path.join(dist, '404.html'), `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>404 — soniqus</title><link rel="icon" href="/favicon.svg"><link rel="stylesheet" href="/assets/site.css?v=${VERSION}"></head><body><main style="min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;text-align:center;padding:24px"><h1 style="margin:0;font-family:'Unbounded',sans-serif;font-weight:900;font-size:clamp(72px,18vw,220px);line-height:.88;letter-spacing:-.055em;color:#f4ff3a">404</h1><p style="margin:0;font-size:20px;color:#c9cdff">Track not found · Pista no encontrada</p><a href="/" style="background:#f4ff3a;color:#0a0f5c;font-family:'Unbounded',sans-serif;font-weight:700;font-size:18px;padding:16px 26px;border-radius:40px;box-shadow:0 6px 0 #b9c400">soniqus.com</a></main></body></html>\n`);
-fs.writeFileSync(path.join(dist, '.htaccess'), `ErrorDocument 404 /404.html\n<IfModule mod_headers.c>\n  <FilesMatch "\\.(dmg|exe)$">\n    Header set Content-Disposition attachment\n    Header set Cache-Control "public, max-age=31536000, immutable"\n  </FilesMatch>\n</IfModule>\nAddType application/x-apple-diskimage .dmg\nAddType application/vnd.microsoft.portable-executable .exe\n`);
+fs.writeFileSync(path.join(dist, '.htaccess'), `ErrorDocument 404 /404.html\n<IfModule mod_headers.c>\n  <FilesMatch "\\.dmg$">\n    Header set Content-Disposition attachment\n    Header set Cache-Control "public, max-age=31536000, immutable"\n  </FilesMatch>\n</IfModule>\nAddType application/x-apple-diskimage .dmg\n`);
 console.log(`web/dist lista · ${DMG} (${MB} MB) · ${hov.size} estilos hover`);

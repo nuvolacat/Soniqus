@@ -69,7 +69,8 @@ function impulse(ac) {
 
 class App extends React.Component {
   tracks = [];
-  cv = {}; hist = []; sm = new Array(32).fill(0); frame = 0;
+  cv = {}; hist = []; atras = []; adelante = []; curId = null; saltoHist = null; // atras/adelante: historial de reproducción (ids) para Anterior/Siguiente en aleatorio
+   sm = new Array(32).fill(0); frame = 0;
 
   constructor(props) {
     super(props);
@@ -169,6 +170,12 @@ class App extends React.Component {
       if ((INFO.sysVolume && P.masterVol) !== Q.masterVol && (INFO.sysVolume && P.masterVol)) sq.getSysVolume().then(v => { if (v != null) this.setState({ vol: v }); });
     }
     if ((INFO.sysVolume && P.masterVol) && prev.vol !== s.vol) { clearTimeout(this.svT); this.svT = setTimeout(() => sq.sysVolume(this.state.vol), 60); }
+    // Historial de reproducción: cada cambio de pista guarda la anterior (salvo si el cambio viene del propio historial).
+    const cur = this.tracks[s.idx];
+    if (cur && cur.id !== this.curId) {
+      if (this.curId != null && this.saltoHist !== cur.id) { this.atras.push(this.curId); if (this.atras.length > 500) this.atras.shift(); this.adelante = []; }
+      this.saltoHist = null; this.curId = cur.id;
+    }
     this.syncAudio();
     let dirty = this.listDirty || prev.idx !== s.idx;
     if (!dirty) for (const k in s) if (!VOLATILE.has(k) && s[k] !== prev[k]) { dirty = true; break; }
@@ -580,7 +587,7 @@ class App extends React.Component {
     this.setState(st => (play ? { idx: start, sel: start, t: 0, playing: true, view: 'viz', navHist: st.view === 'viz' ? st.navHist : [...st.navHist, st.view].slice(-20) } : { sel: start }));
   }
   clearList() {
-    this.tracks = [];
+    this.tracks = []; this.atras = []; this.adelante = []; this.curId = null;
     if (this.audio) { this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load(); }
     this.srcId = null;
     this.setState({ idx: 0, sel: 0, t: 0, playing: false });
@@ -759,6 +766,15 @@ class App extends React.Component {
   jump(s, dir) {
     const n = this.tracks.length;
     if (!n) return { idx: 0, sel: 0, t: 0, playing: false };
+    // En aleatorio, Anterior vuelve a la pista que sonó antes y Siguiente rehace lo deshecho antes de sortear otra.
+    if (s.shuffle && n > 1) {
+      const [de, a] = dir < 0 ? [this.atras, this.adelante] : [this.adelante, this.atras];
+      const cur = this.tracks[s.idx];
+      while (de.length) {
+        const j = this.tracks.findIndex(x => x.id === de[de.length - 1]); de.pop();
+        if (j >= 0 && j !== s.idx) { if (cur) a.push(cur.id); this.saltoHist = this.tracks[j].id; return { idx: j, sel: j, t: 0 }; }
+      }
+    }
     let i = (s.idx + dir + n) % n;
     if (s.shuffle && dir > 0 && n > 1) { i = Math.floor(Math.random() * n); if (i === s.idx) i = (i + 1) % n; }
     if (i === s.idx && this.audio) { this.audio.currentTime = 0; if (s.playing) this.audio.play().catch(() => {}); }
@@ -948,7 +964,7 @@ class App extends React.Component {
       openAudio: () => this.setState({ eqOpen: true }),
       toggle: () => { if (!T_.length) { this.openFiles(); return; } this.setState(st => ({ playing: !st.playing })); },
       stop: () => { if (this.audio) this.audio.currentTime = 0; this.setState({ playing: false, t: 0 }); },
-      prev: () => { if (s.t > 3) { if (this.audio) this.audio.currentTime = 0; this.setState({ t: 0 }); } else this.setState(st => this.jump({ ...st, shuffle: false }, -1)); },
+      prev: () => { if (s.t > 3) { if (this.audio) this.audio.currentTime = 0; this.setState({ t: 0 }); } else this.setState(st => this.jump(st, -1)); },
       next: () => this.setState(st => this.jump(st, 1)),
       up: move(-1), down: move(1),
       links: { inicio: () => sq.openExternal('https://nuvola.cat'), musica: () => sq.openMusic(), noticias: () => sq.openExternal('https://nuvola.cat'), aspectos: () => goTab('Aspecto'), complementos: () => goTab('Visuales'), ayuda: () => sq.help(), acerca: () => go('about'), web: () => sq.openExternal('https://www.soniqus.com'), nuvola: () => sq.openExternal('https://nuvola.cat'), github: () => sq.openExternal('https://github.com/nuvolacat/Soniqus') },
