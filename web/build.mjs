@@ -18,8 +18,9 @@ if (!dmgs.length) throw new Error('No hay ningún DMG en release/');
 const DMG = dmgs[dmgs.length - 1], VERSION = DMG.replace(/^Soniqus-|\.dmg$/g, '');
 const MB = Math.round(fs.statSync(path.join(root, 'release', DMG)).size / 1e6);
 const DL = `/descargas/${DMG}`;
-// Solo tiendas oficiales (decisión del usuario, 27-nov): de momento DMG + Microsoft Store.
-// Cuando Apple publique la app, el botón de macOS pasará a la App Store: https://apps.apple.com/app/id6839978347
+// Solo tiendas oficiales (decisión del usuario, 27-nov): Mac App Store (publicada el 2-dic-2026) + Microsoft Store.
+// El DMG se sigue copiando a /descargas/ para no romper enlaces antiguos, pero la web ya no lo ofrece.
+const MAC_STORE = 'https://apps.apple.com/app/id6839978347';
 
 // ---------- datos del diseño (COPY, CARD, SKINS) ----------
 const script = tpl.slice(tpl.indexOf('const COPY'), tpl.indexOf('</script>', tpl.indexOf('const COPY')));
@@ -80,12 +81,12 @@ function page(lang) {
   // overflow:hidden en el contenedor anulaba la cabecera fija (position:sticky); clip recorta igual sin romperla
   sub('<div style="min-height:100vh;overflow:hidden">', '<div style="min-height:100vh;overflow:clip">');
   let body = render(b, scope);
-  // Botones de descarga con su símbolo (opción 4 elegida por el usuario): macOS → DMG, Windows → Microsoft Store
+  // Botones de descarga con su símbolo (opción 4 elegida por el usuario): macOS → Mac App Store, Windows → Microsoft Store
   const boton = (href, extra, icono, nombre, sub) => `<${href ? 'a' : 'span'}${href ? ` href="${href}"` : ' aria-disabled="true"'}${extra} style="${href ? '' : 'opacity:.55;cursor:default;'}background:#0a0f5c;color:#f4ff3a;font-family:'Unbounded',sans-serif;font-weight:700;font-size:17px;padding:14px 26px 14px 22px;border-radius:40px;box-shadow:0 6px 0 #060a33;display:flex;align-items:center;gap:12px;width:282px;max-width:100%;box-sizing:border-box"${href ? ' class="hv3"' : ''}>${icono}<span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;line-height:1.1">${nombre}<span style="font-family:'JetBrains Mono',monospace;font-weight:500;font-size:11px;letter-spacing:.1em;color:#c9cdff">${sub}</span></span></${href ? 'a' : 'span'}>`;
   const manzana = `<svg width="22" height="26" viewBox="0 0 814 1000" aria-hidden="true"><path fill="#f4ff3a" d="M788 341c-6 4-108 62-108 190 0 148 130 200 134 201-1 3-21 72-69 142-43 62-88 124-157 124s-87-40-166-40c-77 0-104 41-167 41s-107-58-157-128C40 788 0 677 0 571c0-170 111-260 220-260 58 0 106 38 143 38 35 0 89-40 155-40 25 0 115 2 174 85zM554 159c27-33 47-79 47-125 0-6-1-13-2-18-44 2-97 30-128 67-25 28-48 74-48 121 0 7 1 14 2 16 3 1 8 1 13 1 40 0 90-27 116-62z"/></svg>`;
   const ventanas = `<span aria-hidden="true" style="display:grid;grid-template-columns:12px 12px;gap:2px">${'<i style="width:12px;height:12px;background:#f4ff3a;display:block"></i>'.repeat(4)}</span>`;
   const es = lang === 'es';
-  const mac = boton(DL, ' download', manzana, 'macOS', 'APPLE SILICON');
+  const mac = boton(MAC_STORE, ' target="_blank" rel="noopener"', manzana, 'macOS', 'MAC APP STORE');
   const win = boton(`${MS_STORE}?hl=${es ? 'es-ES&amp;gl=ES' : 'en-US&amp;gl=US'}`, ' target="_blank" rel="noopener"', ventanas, 'Windows', 'MICROSOFT STORE');
   const re = /<a href="\/descargas\/[^"]+" download style="[^"]*" class="hv3">macOS<span[^>]*>Apple Silicon<\/span><\/a>/;
   if (!re.test(body)) throw new Error('Botón de macOS no encontrado');
