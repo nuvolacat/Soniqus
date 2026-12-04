@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld('sq', {
   winPrefs: p => ipcRenderer.send('win:prefs', p),
   openDialog: formats => ipcRenderer.invoke('dlg:open', formats),
   expand: (paths, formats) => ipcRenderer.invoke('files:expand', paths, formats),
+  needAccess: (paths, force) => ipcRenderer.invoke('access:need', paths, !!force),
+  grantAccess: (dir, txt) => ipcRenderer.invoke('access:grant', dir, txt),
   pathFor: f => webUtils.getPathForFile(f),
   readTags: (file, cover) => ipcRenderer.invoke('tags:read', file, cover),
   writeTags: (file, t, cover, dest) => ipcRenderer.invoke('tags:write', file, t, cover, dest),

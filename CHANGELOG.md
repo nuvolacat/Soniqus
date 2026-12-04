@@ -1,5 +1,14 @@
 # Cambios de Soniqus
 
+## 1.26.1204.1035 — 04-dic-2026
+- Corregido: en listas grandes con Aleatorio, «Siguiente» podía saltar 20 o 30 canciones de golpe y caer casi siempre en la misma. Pasaba cuando la lista tenía canciones que no se podían abrir: los errores se encadenaban a toda velocidad por orden de lista.
+- Las canciones que no se pueden abrir se marcan con el motivo (sin permiso, no se encuentra, formato no compatible o archivo dañado), se ven en gris en la lista y ya no salen al avanzar. Si no queda ninguna que suene, Soniqus se detiene y lo explica.
+- Aleatorio sin repeticiones: no vuelve a sonar ninguna canción hasta que han sonado todas.
+- Mac App Store: si la música está en una carpeta que la sandbox no deja leer (por ejemplo, arrastrada a la ventana en otra sesión), Soniqus pide acceso a esa carpeta una sola vez y lo recuerda al volver a abrir.
+- Nuevo botón VACIAR en la lista (pide confirmación) y «Vaciar lista» en el menú Archivo.
+- Lista más ligera con más de mil canciones: las filas solo se calculan cuando la lista está a la vista.
+- Batería de pruebas automáticas en tools/pruebas (node tools/pruebas/ejecutar.mjs [mas]).
+
 ## 1.26.1128.1812 — 28-nov-2026
 - Corregido: en modo aleatorio, «Anterior» llevaba a otra canción al azar. Ahora Soniqus guarda el historial de reproducción: «Anterior» vuelve a las canciones que han sonado, en orden, y «Siguiente» rehace ese camino antes de sortear una nueva.
 

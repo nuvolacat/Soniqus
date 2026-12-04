@@ -59,6 +59,9 @@ const TAG_KEYS = ['title', 'artist', 'album', 'year', 'genre', 'track', 'comment
 let UID = 0;
 const baseName = p => p.split('/').pop();
 const noExt = n => n.replace(/\.[^.]+$/, '');
+const playable = tr => !!tr && !tr.error && !tr.missing;
+// Motivo por el que una canción no suena (lo que devuelve el protocolo sq:// a una petición HEAD)
+const ERR_TXT = { perm: 'Sin permiso para leer el archivo', missing: 'No se encuentra el archivo', format: 'Formato no compatible o archivo dañado', net: 'No se pudo conectar' };
 const srcOf = tr => (tr.path ? 'sq://app/media?p=' + encodeURIComponent(tr.path) : 'sq://app/stream?u=' + encodeURIComponent(tr.url));
 
 function impulse(ac) {
@@ -69,7 +72,11 @@ function impulse(ac) {
 
 class App extends React.Component {
   tracks = [];
-  cv = {}; hist = []; atras = []; adelante = []; curId = null; saltoHist = null; // atras/adelante: historial de reproducción (ids) para Anterior/Siguiente en aleatorio
+  cv = {}; hist = [];
+  // Historial de reproducción (ids) para Anterior/Siguiente en aleatorio, y «bolsa» del aleatorio: un orden barajado que se
+  // va gastando, para que no se repita ninguna canción hasta haber sonado todas.
+  atras = []; adelante = []; curId = null; saltoHist = null; bag = [];
+  errStreak = 0; errTok = 0; denied = new Set(); askedFor = new Set();
    sm = new Array(32).fill(0); frame = 0;
 
   constructor(props) {
@@ -138,7 +145,7 @@ class App extends React.Component {
     window.addEventListener('dragover', e => { if ([...e.dataTransfer.types].includes('Files')) e.preventDefault(); });
     window.addEventListener('drop', this.onDrop);
     window.addEventListener('beforeunload', () => sq.saveStateSync(this.snapshot()));
-    sq.on('open', async paths => { const r = await sq.expand(paths, null); if (r) this.addItems(r.items, r.folder); });
+    sq.on('open', async paths => { const r = await sq.expand(paths, null); if (r) { this.addItems(r.items, r.folder); this.askAccess(paths); } });
     sq.on('menu', c => this.menuCmd(c));
     sq.on('welcome', file => { if (!this.tracks.some(t => t.path === file)) this.addItems([{ path: file }], false, true); });
     if ('mediaSession' in navigator) {
@@ -245,9 +252,9 @@ class App extends React.Component {
       if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); this.removeTrack(s.sel); }
       else if (e.key === 'ArrowUp' && e.altKey) { e.preventDefault(); this.moveTrack(s.sel, s.sel - 1); }
       else if (e.key === 'ArrowDown' && e.altKey) { e.preventDefault(); this.moveTrack(s.sel, s.sel + 2); }
-      else if (e.key === 'ArrowUp') { e.preventDefault(); this.setState({ sel: Math.max(0, s.sel - 1) }); }
-      else if (e.key === 'ArrowDown') { e.preventDefault(); this.setState({ sel: Math.min(T_.length - 1, s.sel + 1) }); }
-      else if (e.key === 'Enter' && T_.length) this.setState(st => ({ idx: st.sel, t: 0, playing: true }));
+      else if (e.key === 'ArrowUp') { e.preventDefault(); this.setState(st => ({ sel: Math.max(0, st.sel - 1) })); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); this.setState(st => ({ sel: Math.max(0, Math.min(T_.length - 1, st.sel + 1)) })); }
+      else if (e.key === 'Enter' && T_.length) { const tr = T_[this.state.sel]; if (tr && tr.error) { tr.error = false; tr.errKind = null; if (this.srcId === tr.id) this.srcId = null; } this.setState(st => ({ idx: st.sel, t: 0, playing: true })); }
       return;
     }
     if (e.key === 'ArrowUp') { e.preventDefault(); v.up(); }
@@ -261,11 +268,12 @@ class App extends React.Component {
     e.preventDefault();
     const paths = [...files].map(f => sq.pathFor(f)).filter(Boolean);
     const r = await sq.expand(paths, this.state.prefs.formats);
-    if (r) this.addItems(r.items, r.folder);
+    if (r) { this.addItems(r.items, r.folder); this.askAccess(paths); }
   };
   menuCmd(c) {
     const v = this.vals;
     if (c === 'open') this.openFiles();
+    else if (c === 'clearList') this.clearList();
     else if (c === 'saveList') sq.saveList(this.tracks.map(tr => ({ path: tr.path, url: tr.url, title: tr.title, artist: tr.artist, d: tr.d })));
     else if (c === 'toggle') v.toggle();
     else if (c === 'next') v.next();
@@ -580,17 +588,52 @@ class App extends React.Component {
     if (!items.length) return;
     if (!P.append || (folder && P.clearOnLoad)) this.clearList();
     const start = this.tracks.length, wasEmpty = start === 0;
-    for (const it of items) this.tracks.push(this.mkTrack(it));
+    for (const it of items) { const tr = this.mkTrack(it); this.tracks.push(tr); if (this.bag.length) this.bag.splice(Math.floor(Math.random() * (this.bag.length + 1)), 0, tr.id); }
     this.listDirty = true;
     this.scan();
     const play = autoplay ?? (this.state.autoAdd || wasEmpty);
     this.setState(st => (play ? { idx: start, sel: start, t: 0, playing: true, view: 'viz', navHist: st.view === 'viz' ? st.navHist : [...st.navHist, st.view].slice(-20) } : { sel: start }));
   }
   clearList() {
-    this.tracks = []; this.atras = []; this.adelante = []; this.curId = null;
+    for (const tr of this.tracks) this.dropCover(tr);
+    this.tracks = []; this.atras = []; this.adelante = []; this.bag = []; this.curId = null; this.errStreak = 0; this.denied.clear();
+    clearTimeout(this.skipT);
     if (this.audio) { this.audio.pause(); this.audio.removeAttribute('src'); this.audio.load(); }
-    this.srcId = null;
-    this.setState({ idx: 0, sel: 0, t: 0, playing: false });
+    this.srcId = null; this.listDirty = true;
+    this.setState({ idx: 0, sel: 0, t: 0, playing: false, clearArm: false });
+  }
+  // Mac App Store: pide (una vez por carpeta) permiso para leer lo que la sandbox no deja abrir; con él, la lista vuelve a sonar.
+  async askAccess(paths, force) {
+    if (this.asking || !paths.length || !sq.needAccess) return;
+    const need = await sq.needAccess(paths, force);
+    if (!need || this.askedFor.has(need.suggest)) return;
+    this.askedFor.add(need.suggest); this.asking = true;
+    let got = null;
+    try { got = await sq.grantAccess(need.suggest, { title: 'Soniqus', button: T('Dar acceso'),
+      message: T('Soniqus necesita permiso para leer la música de la carpeta {carpeta}. Elígela y pulsa «Dar acceso» para que la lista siga sonando también cuando vuelvas a abrir Soniqus.'),
+      wrong: T('Esa carpeta no contiene la música. Elige la carpeta {carpeta} (o una que la contenga) y pulsa «Dar acceso».') }); } catch (e) { /* cancelado */ }
+    this.asking = false;
+    if (!got) return;
+    const sep = got.includes('\\') && !got.includes('/') ? '\\' : '/';
+    const under = p => p === got || p.startsWith(got.endsWith(sep) ? got : got + sep);
+    let again = false;
+    for (const tr of this.tracks) if (tr.path && under(tr.path) && (tr.error || tr.missing)) { tr.error = tr.missing = false; tr.errKind = null; tr.scanned = false; again = true; }
+    for (const p of [...this.denied]) if (under(p)) this.denied.delete(p);
+    this.errStreak = 0;
+    if (again) { this.scan(); this.forceUpdate(); if (this.stoppedByErrors) { this.stoppedByErrors = false; this.retryCurrent(true); } }
+  }
+  noteDenied(tr) {
+    if (!tr.path) return;
+    this.denied.add(tr.path);
+    clearTimeout(this.denT); this.denT = setTimeout(() => this.askAccess([...this.denied], true), 600);
+  }
+  // Vuelve a intentar la canción actual (después de dar permiso, o al elegirla a mano)
+  retryCurrent(play) {
+    const c = this.tracks[this.state.idx];
+    if (!c) return;
+    c.error = false; c.errKind = null;
+    if (this.audio && this.srcId === c.id) { this.srcId = null; }
+    this.setState({ t: 0, playing: play ? true : this.state.playing });
   }
   async scan() {
     if (this.scanning) return;
@@ -603,7 +646,7 @@ class App extends React.Component {
         try {
           const r = await sq.readTags(tr.path, false);
           if (r) {
-            if (r.missing) tr.missing = true;
+            if (r.missing) { tr.missing = true; tr.errKind = r.perm ? 'perm' : 'missing'; if (r.perm) this.noteDenied(tr); }
             tr.tech = r.tech;
             const tg = r.tags || {};
             tr.tags = { ...tr.tags, ...tg };
@@ -698,21 +741,35 @@ class App extends React.Component {
     A.ontimeupdate = () => { if (this.reloading) return; this.setState({ t: A.currentTime }); this.applyFade(); };
     const dur = () => { const c = this.tracks[this.state.idx]; if (c && this.srcId === c.id && isFinite(A.duration) && A.duration > 0 && Math.abs((c.d || 0) - A.duration) > 0.5) { c.d = A.duration; this.listDirty = true; this.forceUpdate(); } };
     A.onloadedmetadata = dur; A.ondurationchange = dur;
-    A.onplaying = () => { this.errN = 0; };
+    A.onplaying = () => { this.errStreak = 0; this.stoppedByErrors = false; };
     A.onended = () => {
       const st = this.state, n = this.tracks.length;
       // Repetir: vuelve a sonar la misma pista.
       if (st.repeat) { A.currentTime = 0; A.play().catch(() => {}); this.setState({ t: 0 }); return; }
       // Sin repetir: al acabar la última (o la única) se detiene y vuelve al principio de la lista.
-      if (n <= 1 || (!st.shuffle && st.idx >= n - 1)) { A.currentTime = 0; this.setState({ idx: 0, sel: 0, t: 0, playing: false }); return; }
-      this.setState(s => this.jump(s, 1)); // siguiente, o una al azar distinta si Aleatorio está activo
+      const stop = () => { A.currentTime = 0; const f = Math.max(0, this.tracks.findIndex(playable)); this.setState({ idx: f, sel: f, t: 0, playing: false }); };
+      if (n <= 1) { stop(); return; }
+      if (!st.shuffle) { let j = st.idx + 1; while (j < n && !playable(this.tracks[j])) j++; if (j >= n) { stop(); return; } this.setState({ idx: j, sel: j, t: 0 }); return; }
+      const r = this.jump(st, 1); // otra al azar (de la bolsa)
+      if (r.idx === st.idx || r.playing === false) { stop(); return; }
+      this.setState(r);
     };
+    // Una canción que no se puede abrir se marca (y no vuelve a salir al avanzar) y se pasa a la siguiente con calma,
+    // respetando el aleatorio. Antes se encadenaban los errores a toda velocidad por orden de lista.
     A.onerror = () => {
       const c = this.tracks[this.state.idx];
-      if (!c || !A.getAttribute('src')) return;
-      c.error = true; this.errN = (this.errN || 0) + 1;
-      if (this.state.playing && this.errN < this.tracks.length) this.setState(st => this.jump({ ...st, shuffle: false }, 1));
-      else this.setState({ playing: false });
+      if (!c || !A.getAttribute('src') || this.srcId !== c.id || (A.error && A.error.code === 1)) return;
+      const tok = ++this.errTok;
+      this.classify(c).then(kind => {
+        if (tok !== this.errTok || !this.tracks.includes(c)) return;
+        c.error = true; c.errKind = kind; this.listDirty = true;
+        if (kind === 'perm') this.noteDenied(c);
+        this.errStreak++;
+        if (!this.state.playing || this.tracks[this.state.idx] !== c) { this.forceUpdate(); return; }
+        if (this.errStreak >= 12 || !this.tracks.some(playable)) { this.stoppedByErrors = true; this.setState({ playing: false }); return; }
+        clearTimeout(this.skipT);
+        this.skipT = setTimeout(() => { if (this.state.playing && this.tracks[this.state.idx] === c) this.setState(this.jump(this.state, 1)); }, 250);
+      });
     };
   }
   applyFade() {
@@ -763,22 +820,45 @@ class App extends React.Component {
     const t = Math.max(0, Math.min(c.d - 0.5, A.currentTime + dt));
     A.currentTime = t; this.setState({ t });
   }
+  // Siguiente (dir 1) / anterior (dir -1). Se llama con el estado actual y devuelve el cambio de estado; nunca cae en una
+  // canción marcada como imposible de reproducir. Sin ninguna reproducible, se detiene.
   jump(s, dir) {
-    const n = this.tracks.length;
+    const T_ = this.tracks, n = T_.length;
+    clearTimeout(this.skipT);
     if (!n) return { idx: 0, sel: 0, t: 0, playing: false };
-    // En aleatorio, Anterior vuelve a la pista que sonó antes y Siguiente rehace lo deshecho antes de sortear otra.
+    const cur = T_[s.idx];
+    const go = j => {
+      if (j === s.idx && this.audio) { this.audio.currentTime = 0; if (s.playing) this.audio.play().catch(() => {}); }
+      return { idx: j, sel: j, t: 0 };
+    };
     if (s.shuffle && n > 1) {
+      // Anterior vuelve a la que sonó antes; Siguiente rehace lo deshecho antes de sacar otra de la bolsa.
       const [de, a] = dir < 0 ? [this.atras, this.adelante] : [this.adelante, this.atras];
-      const cur = this.tracks[s.idx];
       while (de.length) {
-        const j = this.tracks.findIndex(x => x.id === de[de.length - 1]); de.pop();
-        if (j >= 0 && j !== s.idx) { if (cur) a.push(cur.id); this.saltoHist = this.tracks[j].id; return { idx: j, sel: j, t: 0 }; }
+        const id = de.pop(), j = T_.findIndex(x => x.id === id);
+        if (j >= 0 && j !== s.idx && playable(T_[j])) { if (cur) a.push(cur.id); this.saltoHist = T_[j].id; return go(j); }
       }
+      if (dir > 0) { const j = this.drawBag(s.idx); return j >= 0 ? go(j) : { playing: false }; }
     }
-    let i = (s.idx + dir + n) % n;
-    if (s.shuffle && dir > 0 && n > 1) { i = Math.floor(Math.random() * n); if (i === s.idx) i = (i + 1) % n; }
-    if (i === s.idx && this.audio) { this.audio.currentTime = 0; if (s.playing) this.audio.play().catch(() => {}); }
-    return { idx: i, sel: i, t: 0 };
+    for (let k = 1; k <= n; k++) { const j = (((s.idx + dir * k) % n) + n) % n; if (playable(T_[j])) return go(j); }
+    return { playing: false };
+  }
+  // Saca la siguiente canción de la bolsa del aleatorio (rellenándola, barajada, cuando se acaba)
+  drawBag(ci) {
+    const T_ = this.tracks, curId = T_[ci] && T_[ci].id;
+    const pos = new Map(T_.map((t, i) => [t.id, i]));
+    for (let pass = 0; pass < 2; pass++) {
+      while (this.bag.length) { const id = this.bag.pop(), j = pos.get(id); if (j !== undefined && id !== curId && playable(T_[j])) return j; }
+      if (pass) break;
+      const ids = T_.filter(t => t.id !== curId && playable(t)).map(t => t.id);
+      for (let i = ids.length - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)); [ids[i], ids[k]] = [ids[k], ids[i]]; }
+      this.bag = ids;
+    }
+    return playable(T_[ci]) ? ci : -1;
+  }
+  async classify(tr) {
+    if (!tr.path) return 'net';
+    try { const r = await fetch(srcOf(tr), { method: 'HEAD' }); return r.status === 403 ? 'perm' : r.status === 404 ? 'missing' : 'format'; } catch (e) { return 'missing'; }
   }
   async startRec() {
     this.ensureAudio();
@@ -841,7 +921,7 @@ class App extends React.Component {
     const kind = s.vizKind || 'ondas';
     const led = on => (on ? 'linear-gradient(180deg,#fdffb0,#f4ff3a 50%,#c3cf00)' : 'linear-gradient(180deg,#0a0e45,#1c237f)');
     const glow = on => (on ? 'inset 0 1px 0 rgba(255,255,255,.7), 0 0 0 2px #0a0e45, 0 0 12px rgba(244,255,58,.7)' : 'inset 0 2px 3px rgba(0,0,0,.6), 0 0 0 2px #0a0e45, 0 1px 0 2px rgba(255,255,255,.08)');
-    const tog = k => () => this.setState(st => ({ [k]: !st[k] }));
+    const tog = k => () => { if (k === 'shuffle') this.bag = []; this.setState(st => ({ [k]: !st[k] })); };
     const listOn = s.view === 'list';
     const go = v => this.navSet(st => (st.view === v ? null : { tabSwitch: false, vizClean: false, view: v, navHist: [...st.navHist, st.view].slice(-20) }));
     const toggleList = () => go(s.view === 'list' ? 'viz' : 'list');
@@ -897,7 +977,7 @@ class App extends React.Component {
       setTabs: TABS.map((k, i) => ({ anim: s.tabSwitch ? 'none' : ba('l', i * 0.6, 0.15), label: T(k), bg: tab === k ? '#f4ff3a' : 'transparent', fg: tab === k ? '#0a0f5c' : '#eef0ff', on: () => { if (k === s.setTab || s.tabExit) return; const done = () => { this.setState({ setTab: k, tabSwitch: true, tabExit: false, view: '_' }); requestAnimationFrame(() => this.setState({ view: 'settings' })); }; if (!BK) return done(); this.setState({ tabExit: true }); clearTimeout(this.tabT); this.tabT = setTimeout(done, (0.28 + 0.2) * bsp * 1000); } })),
       setRows: this.settingsRows(tab, { opt, sk, kind, MODES }).filter(Boolean).map((r, i) => ({ ...r, anim: s.tabExit && BK ? `sqBx-r ${(0.28 * bsp).toFixed(2)}s cubic-bezier(.7,0,.84,0) ${(i * 0.02 * bsp).toFixed(2)}s both` : ba('r', i * 0.6, s.tabSwitch ? 0 : 0.2) })),
       conTime: s.showRemain ? '-' + fmt(Math.max(0, (cur.d || 0) - s.t)) : fmt(s.t),
-      cur: { title: real ? nameOf(cur) : cur.title, artist: real ? artOf(cur) : cur.artist }, playing: s.playing, paused: !s.playing,
+      cur: { title: real ? nameOf(cur) : cur.title, artist: real ? (cur.error || cur.missing ? T(ERR_TXT[cur.errKind] || 'No se puede reproducir') : artOf(cur)) : cur.artist }, playing: s.playing, paused: !s.playing,
       trackNo: `${String(real ? s.idx + 1 : 0).padStart(2, '0')} / ${String(T_.length).padStart(2, '0')}`,
       elapsed: fmt(s.t), remaining: '-' + fmt(Math.max(0, (cur.d || 0) - s.t)), dur: fmt(cur.d || 0),
       vizMid: s.modeMid === 0 ? this.viz(kind, 74, 128, 420, 7, 2, 4.2) : canvas('mid'),
@@ -908,7 +988,7 @@ class App extends React.Component {
       showInfoBtn: !!s.infoVis,
       infoBtnAnim: s.infoLeaving ? 'sqI-out .38s cubic-bezier(.45,0,.75,.3) both' : 'sqI-in .5s cubic-bezier(.16,1,.3,1) both',
       goInfo: () => { this.setState({ id3Status: null }); if (real) this.loadCover(cur); if (s.win !== 'full') this.setState({ win: 'full', view: 'info', navHist: s.view === 'info' ? s.navHist : [...s.navHist, s.view].slice(-20) }); else go('info'); },
-      id3: (() => { const tg = cur.tags || { title: real ? cur.title : '', artist: '' }; return { title: tg.title || '', artist: tg.artist || '', album: tg.album || '', year: tg.year || '', genre: tg.genre || '', track: tg.track || '', comment: tg.comment || '', cover: tg.cover || '', coverBg: tg.cover ? `url("${tg.cover}")` : 'none', hasCover: !!tg.cover, noCover: !tg.cover, status: s.id3Status || (this.recOn ? T('Grabando en') + ' WAV' : real ? (cur.path ? baseName(cur.path) : T('Emisión por internet')) : '—'), tech: (cur.error ? [T('No se puede reproducir')] : (cur.tech || ['—']).map(x => T(x))).join('\n') }; })(),
+      id3: (() => { const tg = cur.tags || { title: real ? cur.title : '', artist: '' }; return { title: tg.title || '', artist: tg.artist || '', album: tg.album || '', year: tg.year || '', genre: tg.genre || '', track: tg.track || '', comment: tg.comment || '', cover: tg.cover || '', coverBg: tg.cover ? `url("${tg.cover}")` : 'none', hasCover: !!tg.cover, noCover: !tg.cover, status: s.id3Status || (this.recOn ? T('Grabando en') + ' WAV' : real ? (cur.path ? baseName(cur.path) : T('Emisión por internet')) : '—'), tech: (cur.error || cur.missing ? [T('No se puede reproducir'), T(ERR_TXT[cur.errKind] || '')].filter(Boolean) : (cur.tech || ['—']).map(x => T(x))).join('\n') }; })(),
       id3Set: Object.fromEntries(TAG_KEYS.map(k => [k, e => { if (!real) return; const v = e.target.value; if (!cur.tags) cur.tags = { title: cur.title, artist: cur.artist }; if (!cur.orig) cur.orig = { ...cur.tags }; cur.tags[k] = v; status(T('Cambios sin guardar')); }])),
       id3Save: async () => {
         if (!real) return;
@@ -964,8 +1044,8 @@ class App extends React.Component {
       openAudio: () => this.setState({ eqOpen: true }),
       toggle: () => { if (!T_.length) { this.openFiles(); return; } this.setState(st => ({ playing: !st.playing })); },
       stop: () => { if (this.audio) this.audio.currentTime = 0; this.setState({ playing: false, t: 0 }); },
-      prev: () => { if (s.t > 3) { if (this.audio) this.audio.currentTime = 0; this.setState({ t: 0 }); } else this.setState(st => this.jump(st, -1)); },
-      next: () => this.setState(st => this.jump(st, 1)),
+      prev: () => { const st = this.state; if (st.t > 3 && T_[st.idx]) { if (this.audio) this.audio.currentTime = 0; this.setState({ t: 0 }); } else this.setState(this.jump(st, -1)); },
+      next: () => this.setState(this.jump(this.state, 1)),
       up: move(-1), down: move(1),
       links: { inicio: () => sq.openExternal('https://nuvola.cat'), musica: () => sq.openMusic(), noticias: () => sq.openExternal('https://nuvola.cat'), aspectos: () => goTab('Aspecto'), complementos: () => goTab('Visuales'), ayuda: () => sq.help(), acerca: () => go('about'), web: () => sq.openExternal('https://www.soniqus.com'), nuvola: () => sq.openExternal('https://nuvola.cat'), github: () => sq.openExternal('https://github.com/nuvolacat/Soniqus') },
       pills: [
@@ -990,14 +1070,14 @@ class App extends React.Component {
       })),
       volBars: Array.from({ length: 11 }, (_, i) => ({ h: 6 + i * 2, c: i / 10 <= s.vol + 0.001 ? '#f4ff3a' : '#2a3190' })),
       volDeg, dragVol: this.drag('vol', 0, 1, 0.006),
-      rows: T_.map((tr, i) => {
+      rows: !listOn ? [] : T_.map((tr, i) => {
         const sel = i === s.sel;
         return {
           n: String(i + 1).padStart(2, '0'), title: nameOf(tr), artist: artOf(tr), d: fmt(tr.d || 0),
           bg: sel ? '#f4ff3a' : 'transparent', fg: sel ? '#0a0f5c' : (tr.error || tr.missing ? '#8f96d6' : '#eef0ff'),
           dot: i === s.idx ? (sel ? '#0a0f5c' : '#f4ff3a') : 'transparent',
           pick: () => this.setState({ sel: i }),
-          play: () => this.navSet(st => ({ idx: i, sel: i, t: 0, playing: true, view: 'viz', navHist: [...st.navHist, st.view].slice(-20) })),
+          play: () => { if (tr.error) { tr.error = false; tr.errKind = null; if (this.srcId === tr.id) this.srcId = null; } this.navSet(st => ({ idx: i, sel: i, t: 0, playing: true, view: 'viz', navHist: [...st.navHist, st.view].slice(-20) })); },
           del: e => { e.stopPropagation(); this.removeTrack(i); },
           ds: e => { e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', String(i)); this.setState({ dragFrom: i, sel: i }); },
           dov: e => { e.preventDefault(); if (s.dragFrom == null) return; const r = e.currentTarget.getBoundingClientRect(); const to = e.clientY < r.top + r.height / 2 ? i : i + 1; if (s.dragOver !== to) this.setState({ dragOver: to }); },
@@ -1012,6 +1092,13 @@ class App extends React.Component {
       moveUp: () => this.moveTrack(s.sel, s.sel - 1),
       moveDown: () => this.moveTrack(s.sel, s.sel + 2),
       delSel: () => this.removeTrack(s.sel), delOp: T_.length > 0 ? 1 : 0.4,
+      clearAll: () => {
+        if (!T_.length) return;
+        if (s.clearArm) { clearTimeout(this.clearT); this.clearList(); return; }
+        this.setState({ clearArm: true }); clearTimeout(this.clearT); this.clearT = setTimeout(() => this.setState({ clearArm: false }), 4000);
+      },
+      clearLabel: s.clearArm ? T('¿VACIAR? PULSA OTRA VEZ') : T('VACIAR'), clearOp: T_.length > 0 ? 1 : 0.4,
+      clearBg: s.clearArm ? '#f4ff3a' : 'rgba(43,59,255,.25)', clearFg: s.clearArm ? '#0a0f5c' : '#eef0ff', clearIc: s.clearArm ? '#0a0f5c' : '#f4ff3a',
       listKey: () => {},
       eqOpen: s.eqOpen, toggleEq: tog('eqOpen'),
       chevron: s.eqOpen ? 225 : 45, chevronOff: s.eqOpen ? 4 : -4,

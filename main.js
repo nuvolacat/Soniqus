@@ -59,16 +59,53 @@ function bmAdd(paths, bookmarks) {
   const keys = Object.keys(store.bm); if (keys.length > 500) for (const k of keys.slice(0, keys.length - 500)) delete store.bm[k];
   saveStore();
 }
+// ¿Qué carpetas de estas rutas no quedarán permitidas al volver a abrir Soniqus? (solo en la Mac App Store: lo arrastrado a la
+// ventana, lo abierto desde el Finder y lo que citan las listas m3u solo se puede leer durante esta sesión).
+const SIM_MAS = !!process.env.SONIQUS_SIM_MAS; // pruebas: simula la sandbox
+// En la sandbox, getPath('home'/'music') apuntan al contenedor: la carpeta Música real (permitida por el derecho
+// assets.music) es la de la cuenta.
+const REAL_HOME = (() => { try { return require('node:os').userInfo().homedir; } catch (e) { return app.getPath('home'); } })();
+let ROOTS0 = null;
+function covered(p) {
+  if (!ROOTS0) { ROOTS0 = [app.getPath('music'), path.join(REAL_HOME, 'Music'), app.getPath('userData')]; try { ROOTS0.push(fs.realpathSync(app.getPath('music'))); } catch (e) { /* nada */ } }
+  const roots = [...Object.keys(store.bm || {}), ...ROOTS0];
+  return roots.some(r => p === r || p.startsWith(r.endsWith(path.sep) ? r : r + path.sep));
+}
+function needAccess(paths, force) {
+  if (!MAS && !SIM_MAS) return null;
+  // force: la lectura ya ha fallado por permiso (p. ej. un marcador caducado porque la carpeta se movió): se pide aunque conste
+  const dirs = [...new Set(paths.filter(p => p && path.isAbsolute(p) && (force || !covered(p))).map(p => (AUDIO.includes(ext(p)) || LISTS.includes(ext(p)) ? path.dirname(p) : p)))];
+  if (!dirs.length) return null;
+  // Carpeta común más profunda (sin subir más allá de la carpeta de usuario o de un volumen)
+  let common = dirs[0].split(path.sep);
+  for (const d of dirs.slice(1)) { const q = d.split(path.sep); let i = 0; while (i < common.length && i < q.length && common[i] === q[i]) i++; common = common.slice(0, i); }
+  let c = common.join(path.sep) || path.sep;
+  const home = REAL_HOME;
+  if (c === path.sep || c === home || c === path.dirname(home) || c === '/Volumes') c = dirs[0];
+  return { dirs, suggest: c };
+}
+// ¿Es falta de permiso? En la sandbox de la Mac App Store lo que no está permitido aparece como «no existe» (ENOENT),
+// así que fuera de las carpetas permitidas se trata como permiso (si de verdad no existe, al darlo se verá).
+function deniedErr(file, e) {
+  if (e.code === 'EACCES' || e.code === 'EPERM') return true;
+  return MAS && e.code === 'ENOENT' && path.isAbsolute(file) && !covered(file);
+}
 function saveStore() {
   if (resetting) return;
   try { fs.mkdirSync(path.dirname(stateFile), { recursive: true }); fs.writeFileSync(stateFile + '.tmp', JSON.stringify(store)); fs.renameSync(stateFile + '.tmp', stateFile); } catch (e) { /* sin permiso: se ignora */ }
 }
 
 // ---------- protocolo sq:// (app + audio con peticiones por rango) ----------
+// Errores con motivo: 404 = no existe (disco desconectado, movido o borrado), 403 = sin permiso de lectura (p. ej. la sandbox
+// de la Mac App Store tras reiniciar sin marcador de seguridad). La interfaz lo consulta con HEAD para explicarlo.
 async function serveFile(file, req) {
-  let st;
-  try { st = await fsp.stat(file); } catch (e) { return new Response('no encontrado', { status: 404 }); }
-  if (!st.isFile()) return new Response('no encontrado', { status: 404 });
+  let fh, st;
+  try { fh = await fsp.open(file, 'r'); st = await fh.stat(); } catch (e) {
+    if (fh) fh.close().catch(() => {});
+    const perm = deniedErr(file, e);
+    return new Response(perm ? 'sin permiso' : 'no encontrado', { status: perm ? 403 : 404 });
+  }
+  if (!st.isFile()) { fh.close().catch(() => {}); return new Response('no encontrado', { status: 404 }); }
   const size = st.size, range = req.headers.get('range');
   let start = 0, end = size - 1, status = 200;
   const h = { 'Content-Type': MIME[ext(file)] || 'application/octet-stream', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
@@ -77,13 +114,13 @@ async function serveFile(file, req) {
     if (m && (m[1] !== '' || m[2] !== '')) {
       if (m[1] === '') start = Math.max(0, size - Number(m[2]));
       else { start = Number(m[1]); if (m[2] !== '') end = Math.min(size - 1, Number(m[2])); }
-      if (start > end || start >= size) return new Response('', { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+      if (start > end || start >= size) { fh.close().catch(() => {}); return new Response('', { status: 416, headers: { 'Content-Range': `bytes */${size}` } }); }
       status = 206; h['Content-Range'] = `bytes ${start}-${end}/${size}`;
     }
   }
   h['Content-Length'] = String(size ? end - start + 1 : 0);
-  if (!size) return new Response('', { status: 200, headers: h });
-  return new Response(Readable.toWeb(fs.createReadStream(file, { start, end })), { status, headers: h });
+  if (!size || req.method === 'HEAD') { fh.close().catch(() => {}); return new Response(null, { status, headers: h }); }
+  return new Response(Readable.toWeb(fh.createReadStream({ start, end })), { status, headers: h });
 }
 function handleSq(req) {
   const u = new URL(req.url);
@@ -206,11 +243,11 @@ function openPaths(paths) {
 
 // ---------- menú ----------
 const ML = {
-  'Español': { file: 'Archivo', open: 'Abrir…', saveList: 'Guardar lista…', edit: 'Edición', play: 'Reproducción', toggle: 'Reproducir / Pausa', next: 'Siguiente', prev: 'Anterior', stop: 'Detener', view: 'Ver', compact: 'Modo compacto', full: 'Consola de navegación', min: 'Barra mini', close: 'Cerrar ventana', about: 'Acerca de Soniqus', hide: 'Ocultar Soniqus', quit: 'Salir de Soniqus', win: 'Ventana', help: 'Ayuda', keys: 'Atajos de teclado',
+  'Español': { file: 'Archivo', open: 'Abrir…', saveList: 'Guardar lista…', clearList: 'Vaciar lista',  edit: 'Edición', play: 'Reproducción', toggle: 'Reproducir / Pausa', next: 'Siguiente', prev: 'Anterior', stop: 'Detener', view: 'Ver', compact: 'Modo compacto', full: 'Consola de navegación', min: 'Barra mini', close: 'Cerrar ventana', about: 'Acerca de Soniqus', hide: 'Ocultar Soniqus', quit: 'Salir de Soniqus', win: 'Ventana', help: 'Ayuda', keys: 'Atajos de teclado',
     helpText: 'Espacio — reproducir / pausa\n← / → — retroceder / avanzar 5 s\n↑ / ↓ — cambiar el efecto visual (o moverse por la lista)\nEnter — reproducir la canción seleccionada\nSupr — borrar de la lista · ⌥↑ / ⌥↓ — mover\nEsc — atrás\n⌘1 / ⌘2 / ⌘3 — modo compacto / consola / barra mini\nDoble clic en la carcasa — alternar compacto y consola\nArrastra archivos o carpetas a la ventana para añadirlos.' },
-  'Català': { file: 'Fitxer', open: 'Obre…', saveList: 'Desa la llista…', edit: 'Edició', play: 'Reproducció', toggle: 'Reprodueix / Pausa', next: 'Següent', prev: 'Anterior', stop: 'Atura', view: 'Visualització', compact: 'Mode compacte', full: 'Consola de navegació', min: 'Barra mini', close: 'Tanca la finestra', about: 'Quant a Soniqus', hide: 'Amaga Soniqus', quit: 'Surt de Soniqus', win: 'Finestra', help: 'Ajuda', keys: 'Dreceres de teclat',
+  'Català': { file: 'Fitxer', open: 'Obre…', saveList: 'Desa la llista…', clearList: 'Buida la llista',  edit: 'Edició', play: 'Reproducció', toggle: 'Reprodueix / Pausa', next: 'Següent', prev: 'Anterior', stop: 'Atura', view: 'Visualització', compact: 'Mode compacte', full: 'Consola de navegació', min: 'Barra mini', close: 'Tanca la finestra', about: 'Quant a Soniqus', hide: 'Amaga Soniqus', quit: 'Surt de Soniqus', win: 'Finestra', help: 'Ajuda', keys: 'Dreceres de teclat',
     helpText: 'Espai — reprodueix / pausa\n← / → — enrere / endavant 5 s\n↑ / ↓ — canvia l’efecte visual (o mou-te per la llista)\nRetorn — reprodueix la cançó seleccionada\nSupr — esborra de la llista · ⌥↑ / ⌥↓ — mou\nEsc — enrere\n⌘1 / ⌘2 / ⌘3 — mode compacte / consola / barra mini\nDoble clic a la carcassa — alterna compacte i consola\nArrossega fitxers o carpetes a la finestra per afegir-los.' },
-  'English': { file: 'File', open: 'Open…', saveList: 'Save Playlist…', edit: 'Edit', play: 'Playback', toggle: 'Play / Pause', next: 'Next', prev: 'Previous', stop: 'Stop', view: 'View', compact: 'Compact Mode', full: 'Navigation Console', min: 'Mini Bar', close: 'Close Window', about: 'About Soniqus', hide: 'Hide Soniqus', quit: 'Quit Soniqus', win: 'Window', help: 'Help', keys: 'Keyboard Shortcuts',
+  'English': { file: 'File', open: 'Open…', saveList: 'Save Playlist…', clearList: 'Clear Playlist',  edit: 'Edit', play: 'Playback', toggle: 'Play / Pause', next: 'Next', prev: 'Previous', stop: 'Stop', view: 'View', compact: 'Compact Mode', full: 'Navigation Console', min: 'Mini Bar', close: 'Close Window', about: 'About Soniqus', hide: 'Hide Soniqus', quit: 'Quit Soniqus', win: 'Window', help: 'Help', keys: 'Keyboard Shortcuts',
     helpText: 'Space — play / pause\n← / → — back / forward 5 s\n↑ / ↓ — change the visual effect (or move in the playlist)\nEnter — play the selected song\nDelete — remove from the playlist · ⌥↑ / ⌥↓ — move\nEsc — back\n⌘1 / ⌘2 / ⌘3 — compact mode / console / mini bar\nDouble-click the body — toggle compact and console\nDrop files or folders on the window to add them.' },
 };
 function showHelp() {
@@ -225,7 +262,7 @@ function buildMenu() {
   const cmd = c => () => { if (win) { if (c !== 'close') win.show(); send('menu', c); } };
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { label: 'Soniqus', submenu: [{ label: L.about, click: showAbout }, { type: 'separator' }, { label: L.hide, role: 'hide' }, { role: 'hideOthers' }, { role: 'unhide' }, { type: 'separator' }, { label: L.quit, role: 'quit' }] },
-    { label: L.file, submenu: [{ label: L.open, accelerator: 'Cmd+O', click: cmd('open') }, { label: L.saveList, accelerator: 'Cmd+S', click: cmd('saveList') }, { type: 'separator' }, { label: L.close, accelerator: 'Cmd+W', click: cmd('close') }] },
+    { label: L.file, submenu: [{ label: L.open, accelerator: 'Cmd+O', click: cmd('open') }, { label: L.saveList, accelerator: 'Cmd+S', click: cmd('saveList') }, { label: L.clearList, click: cmd('clearList') }, { type: 'separator' }, { label: L.close, accelerator: 'Cmd+W', click: cmd('close') }] },
     { label: L.edit, submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'selectAll' }] },
     { label: L.play, submenu: [{ label: L.toggle, accelerator: 'Cmd+P', click: cmd('toggle') }, { label: L.next, accelerator: 'Cmd+Right', click: cmd('next') }, { label: L.prev, accelerator: 'Cmd+Left', click: cmd('prev') }, { label: L.stop, accelerator: 'Cmd+.', click: cmd('stop') }] },
     { label: L.view, submenu: [{ label: L.compact, accelerator: 'Cmd+1', click: cmd('compact') }, { label: L.full, accelerator: 'Cmd+2', click: cmd('full') }, { label: L.min, accelerator: 'Cmd+3', click: cmd('min') }] },
@@ -313,7 +350,7 @@ function ipc() {
     // En Windows, setOpacity sobre una ventana transparente (capa con alfa por píxel) la deja invisible: allí la translucidez va por CSS
     if (WIN) win.webContents.executeJavaScript(`document.documentElement.style.opacity = ${wprefs.translucent ? 0.82 : 1}`).catch(() => {});
     else win.setOpacity(wprefs.translucent ? 0.82 : 1);
-    if (app.isPackaged && !(WIN && STORE)) { try { app.setLoginItemSettings({ openAtLogin: !!wprefs.startup }); } catch (err) { /* nada */ } }
+    if (app.isPackaged && !STORE) { try { app.setLoginItemSettings({ openAtLogin: !!wprefs.startup }); } catch (err) { /* nada */ } }
     if (wprefs.lang && wprefs.lang !== lang) { lang = wprefs.lang; buildMenu(); }
   });
 
@@ -325,8 +362,30 @@ function ipc() {
     return expand(r.filePaths, formats);
   });
   ipcMain.handle('files:expand', (e, paths, formats) => expand(paths, formats));
+  ipcMain.handle('access:need', (e, paths, force) => needAccess(Array.isArray(paths) ? paths : [], !!force));
+  ipcMain.handle('access:grant', async (e, dir, txt) => {
+    if (!MAS && !SIM_MAS) return null;
+    if (TEST && process.env.SONIQUS_TEST_GRANT != null) { const g = process.env.SONIQUS_TEST_GRANT || dir; if (g === '-') return null; store.bm = { ...(store.bm || {}), [g]: 'prueba' }; return g; }
+    const t = txt || {};
+    // El panel de la sandbox no siempre abre en defaultPath (suele mostrar la última carpeta usada): el mensaje dice cuál
+    // elegir y, si se elige una que no la contiene, se avisa y se vuelve a preguntar una vez.
+    for (let intento = 0; intento < 2; intento++) {
+      const msg = (intento ? (t.wrong || '') : (t.message || '')).replace('{carpeta}', dir);
+      const r = await dialog.showOpenDialog(win, { defaultPath: dir, properties: ['openDirectory', 'createDirectory'], securityScopedBookmarks: MAS,
+        title: t.title || 'Soniqus', message: msg, buttonLabel: t.button || undefined });
+      if (r.canceled || !r.filePaths.length) return null;
+      bmAdd(r.filePaths, r.bookmarks);
+      const g = r.filePaths[0];
+      if (dir === g || dir.startsWith(g.endsWith(path.sep) ? g : g + path.sep)) return g;
+    }
+    return null;
+  });
   ipcMain.handle('tags:read', async (e, file, wantCover) => {
-    try { return await tags.readTags(file, !!wantCover); } catch (err) { return { missing: true, tags: {}, cover: null, tech: null }; }
+    try { return await tags.readTags(file, !!wantCover); } catch (err) {
+      // Solo «no existe» o «sin permiso» marcan la canción; una etiqueta rara no impide que suene.
+      const fsErr = ['ENOENT', 'ENOTDIR', 'EACCES', 'EPERM', 'EISDIR'].includes(err.code);
+      return { missing: fsErr, perm: fsErr && deniedErr(file, err), tags: {}, cover: null, tech: null };
+    }
   });
   ipcMain.handle('tags:write', (e, file, t, cover, dest) => tags.writeTags(file, t || {}, cover, dest));
   ipcMain.handle('dlg:save', async (e, name, extension) => {
@@ -370,7 +429,7 @@ function ipc() {
   ipcMain.on('app:reset', () => {
     // Borrar caché: deja Soniqus como recién instalado (ajustes, lista, cachés y arranque al iniciar) y lo reabre.
     resetting = true; recStop();
-    if (app.isPackaged && !(WIN && STORE)) { try { app.setLoginItemSettings({ openAtLogin: false }); } catch (err) { /* nada */ } }
+    if (app.isPackaged && !STORE) { try { app.setLoginItemSettings({ openAtLogin: false }); } catch (err) { /* nada */ } }
     app.relaunch({ args: process.argv.slice(1).filter(a => a !== '--reset-data').concat('--reset-data') });
     app.exit(0);
   });

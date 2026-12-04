@@ -170,6 +170,8 @@ const ABOUT = `<sc-if value="{{ isAbout }}">
 </sc-if>
 `;
 con = patch(con, `<sc-if value="{{ isList }}"`, ABOUT + `<sc-if value="{{ isList }}"`);
+// Lista: botón «VACIAR» (pide confirmación con una segunda pulsación)
+con = patch(con, `<span>BORRAR</span></div></div>`, `<span>BORRAR</span></div><div onClick="{{ clearAll }}" title="Vaciar la lista" style="height:28px;padding:0 10px;border-radius:14px;background:{{ clearBg }};box-shadow:inset 0 0 0 1px rgba(143,150,214,.35);display:flex;align-items:center;gap:6px;cursor:pointer;font-family:'JetBrains Mono',monospace;font-size:10px;letter-spacing:.12em;color:{{ clearFg }};opacity:{{ clearOp }};white-space:nowrap" style-hover="background:rgba(244,255,58,.2)"><span style="position:relative;width:10px;height:11px"><span style="position:absolute;left:0;top:1px;width:10px;height:2px;background:{{ clearIc }}"></span><span style="position:absolute;left:3px;top:-1px;width:4px;height:2px;background:{{ clearIc }}"></span><span style="position:absolute;left:1px;top:4px;width:8px;height:7px;box-sizing:border-box;border:2px solid {{ clearIc }};border-top:none"></span></span><span>{{ clearLabel }}</span></div></div>`);
 
 const jsx = `// GENERADO por tools/convert.mjs a partir del prototipo de diseño. No editar a mano.
 import React from 'react';
